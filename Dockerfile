@@ -7,7 +7,7 @@ FROM php:8.4-fpm-alpine@sha256:57e11f3282d8978c74629518f5cce25014e8bd9e82f5d3544
 FROM php:8.5-fpm-alpine@sha256:cb7b14ce4f380d9c3785a6a5c88fb1624026bdf6c907c5620605809cc541adc5 AS php8.5
 
 ## Helper images
-FROM blackfire/blackfire:2026.12.0@sha256:352aab63bc1b4d5c930f410055b7d7d7f626e36d2df43ae4f83b80012f262fef AS blackfire
+FROM blackfire/blackfire:2026.12.1@sha256:ffaaaaa883c9c5bb3b3e61e822d3c8836368ae021848bae709db877043d2cf43 AS blackfire
 FROM composer:2@sha256:7300b1d7254fa3d1db0d6b30f006f7898fc768f28db6720607cb66e59566032f AS composer
 FROM mlocati/php-extension-installer:2@sha256:584fcc217b94a10187367552f6571cd8680ee4bf22bd752f1087a7d55e35e7de AS php-extension-installer
 
