@@ -38,6 +38,12 @@ RUN <<EOT
         # redis and xdebug do not build against PHP 8.6 yet. Use the redis
         # 6.4.0RC2 release candidate. Build the other extensions from
         # upstream commits that support PHP 8.6.
+        # The PHP 8.6 image has no PEAR, and pear.php.net serves an empty
+        # install-pear-nozlib.phar. Install PEAR from its GitHub repository
+        # so that `install-php-extensions` finds `pecl`.
+        curl -fsSL -o /tmp/install-pear-nozlib.phar https://raw.githubusercontent.com/pear/pearweb_phars/72aa5f771f56aaf826641b21159453f993e44450/install-pear-nozlib.phar
+        php -n -dshort_open_tag=0 -dopen_basedir= -dmemory_limit=-1 /tmp/install-pear-nozlib.phar -d "$(php-config --prefix)/lib/php" -b "$(php-config --prefix)/bin"
+        rm /tmp/install-pear-nozlib.phar
         for extension in apcu imagick memcached redis; do
             php_enable_extensions=$(echo " ${php_enable_extensions} " | sed "s/ ${extension} / /")
         done
