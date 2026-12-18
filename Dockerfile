@@ -5,6 +5,7 @@ FROM php:8.2-fpm-alpine@sha256:0cad9404714c2d05ec0e185d7af505c8f42f8a19cb44da504
 FROM php:8.3-fpm-alpine@sha256:8cc9700b362a7bf73b510dfa71cae2dd51aafc5899b2a05f12eda316c48c9a06 AS php8.3
 FROM php:8.4-fpm-alpine@sha256:ff9e382560ae37f74671aacae0803d72bb60604a6b06e196be4adc3bf80a9b5c AS php8.4
 FROM php:8.5-fpm-alpine@sha256:63f9ff562ce08e04f67ea19cf55d278e27a2995d0b452528f339627a74af2c7f AS php8.5
+FROM php:8.6-fpm-alpine@sha256:e4efdf7a8eb7a3be7eda712b3d9d91a428adad5fff5dbd32eb8e24b9e3186696 AS php8.6
 
 ## Helper images
 FROM blackfire/blackfire:2026.12.1@sha256:ffaaaaa883c9c5bb3b3e61e822d3c8836368ae021848bae709db877043d2cf43 AS blackfire
@@ -24,13 +25,50 @@ COPY context/ /
 
 COPY --from=php-extension-installer /usr/bin/install-php-extensions /usr/bin
 
+SHELL [ "/bin/ash", "-eo", "pipefail", "-c" ]
+
+# The extension list must split into words.
+# hadolint ignore=SC2086
 RUN <<EOT
     set -eux
-    apk add --no-cache bash=~5 git=~2 jq=~1 mariadb-client=~11 msmtp=~1 patch=~2 "poppler-utils>=24" unzip=~6 graphicsmagick=~1 sudo=~1 tini=~0
-    install-php-extensions ${php_enable_extensions}
-    if [ "${php}" = "8.5" ]; then install-php-extensions websupport-sk/pecl-memcache@main; fi
-    if [ "${php}" != "8.5" ]; then install-php-extensions memcache; fi
-    IPE_DONT_ENABLE=1 install-php-extensions blackfire xdebug
+    # Retry downloads that fail because of network errors.
+    export IPE_CURL_FLAGS="--retry 5 --retry-all-errors"
+    apk add --no-cache bash=~5 git=~2 jq=~1 mariadb-client=~11 msmtp=~1 oniguruma-dev=~6 patch=~2 "poppler-utils>=24" unzip=~6 graphicsmagick=~1 sudo=~1 tini=~0
+    docker-php-ext-install mbstring # Bootstrap mbstring extention for use by `install-php-extensions`
+    if [ "${php}" = "8.6" ]; then
+        # The PHP 8.6 image has no PEAR, and pear.php.net serves an empty
+        # install-pear-nozlib.phar. Install PEAR from its GitHub repository
+        # so that `install-php-extensions` finds `pecl`.
+        curl ${IPE_CURL_FLAGS} -fsSL -o /tmp/install-pear-nozlib.phar https://raw.githubusercontent.com/pear/pearweb_phars/72aa5f771f56aaf826641b21159453f993e44450/install-pear-nozlib.phar
+        php -n -dshort_open_tag=0 -dopen_basedir= -dmemory_limit=-1 /tmp/install-pear-nozlib.phar -d "$(php-config --prefix)/lib/php" -b "$(php-config --prefix)/bin"
+        rm /tmp/install-pear-nozlib.phar
+        # The stable PECL releases of apcu, imagick, memcache, memcached,
+        # redis and xdebug do not build against PHP 8.6 yet. Use the redis
+        # 6.4.0RC2 release candidate. Build the other extensions from
+        # upstream commits that support PHP 8.6.
+        for extension in apcu imagick memcached redis; do
+            php_enable_extensions=$(echo " ${php_enable_extensions} " | sed "s/ ${extension} / /")
+        done
+        install-php-extensions ${php_enable_extensions} redis-6.4.0RC2 Imagick/imagick@892c82d3ae3cbdc88d7949e0bab089f64313ed86 websupport-sk/pecl-memcache@56bef9e138dacc4e3cc49a06e6ce33e35d277c1b
+        # The apcu package.xml version (5.1.29-dev) makes `pecl` fail, and
+        # memcached has a new configure question that `install-php-extensions`
+        # does not expect. Build both with `docker-php-ext-install` instead.
+        apk add --no-cache libmemcached-libs=~1
+        apk add --no-cache --virtual .build-deps libmemcached-dev=~1 zlib-dev=~1
+        mkdir -p /usr/src/apcu /usr/src/memcached
+        curl ${IPE_CURL_FLAGS} -fsSL https://github.com/krakjoe/apcu/archive/5f76aa6322da038885e4eeb2b59f9708a4266206.tar.gz | tar -xz --strip-components=1 -C /usr/src/apcu
+        curl ${IPE_CURL_FLAGS} -fsSL https://github.com/php-memcached-dev/php-memcached/archive/0b52d3657140750fa0eddd20cdbfc6edc8fbdadd.tar.gz | tar -xz --strip-components=1 -C /usr/src/memcached
+        docker-php-ext-configure /usr/src/memcached --disable-memcached-igbinary --disable-memcached-msgpack --enable-memcached-json --disable-memcached-protocol --enable-memcached-sasl --enable-memcached-session
+        docker-php-ext-install /usr/src/apcu /usr/src/memcached
+        apk del .build-deps
+        rm -rf /usr/src/apcu /usr/src/memcached
+        IPE_DONT_ENABLE=1 install-php-extensions blackfire xdebug/xdebug@61a5212380bbd6f4f173ac4b869ba43fc8f5168f
+    else
+        install-php-extensions ${php_enable_extensions}
+        if [ "${php}" = "8.5" ]; then install-php-extensions websupport-sk/pecl-memcache@main; fi
+        if [ "${php}" != "8.5" ]; then install-php-extensions memcache; fi
+        IPE_DONT_ENABLE=1 install-php-extensions blackfire xdebug
+    fi
     adduser -H -D -S -G wheel -u 501 machost
     adduser -H -D -S -G wheel -u 1000 linuxhost
 EOT
@@ -38,8 +76,14 @@ EOT
 COPY --from=blackfire /usr/local/bin/blackfire /usr/bin
 COPY --from=composer /usr/bin/composer /usr/bin
 
-SHELL [ "/bin/ash", "-eo", "pipefail", "-c" ]
-RUN curl https://endoflife.date/api/php/${php}.json| jq '{support,eol,lts}' > /etc/eol.json
+# endoflife.date answers 404 for a PHP version that is not released yet.
+# Then the support and end-of-life dates are null and no warnings show.
+RUN <<EOT
+    status=$(curl -sS -o /tmp/eol.json -w '%{http_code}' "https://endoflife.date/api/php/${php}.json")
+    if [ "${status}" = "404" ]; then echo '{}' > /tmp/eol.json; elif [ "${status}" != "200" ]; then exit 1; fi
+    jq '{support,eol,lts}' /tmp/eol.json > /etc/eol.json
+    rm /tmp/eol.json
+EOT
 
 ARG workdir=/var/www
 WORKDIR "${workdir}"
