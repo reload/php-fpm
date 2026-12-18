@@ -1,10 +1,10 @@
 ARG php="8.3"
 
 ## Base PHP images
-FROM php:8.2-fpm-alpine@sha256:5fc2ea7715c2806e0de114895ecb03ba49090288040fa31aefcf9ec947f9c69c AS php8.2
-FROM php:8.3-fpm-alpine@sha256:c8f8593595e14091f783372428a28841ec77a4604378ebcaaae5c0471af5fe7a AS php8.3
-FROM php:8.4-fpm-alpine@sha256:79111088ee21accdd4e28b7875cfeebc8d944e9c2a79857d1332fb0adc2d3856 AS php8.4
-FROM php:8.5-fpm-alpine@sha256:c83323270caaa4ecd6c7289aea40e111bef912f2066a209a52b27bc405555035 AS php8.5
+FROM php:8.2-fpm-alpine@sha256:0cad9404714c2d05ec0e185d7af505c8f42f8a19cb44da50487302ee56e3faaa AS php8.2
+FROM php:8.3-fpm-alpine@sha256:8cc9700b362a7bf73b510dfa71cae2dd51aafc5899b2a05f12eda316c48c9a06 AS php8.3
+FROM php:8.4-fpm-alpine@sha256:ff9e382560ae37f74671aacae0803d72bb60604a6b06e196be4adc3bf80a9b5c AS php8.4
+FROM php:8.5-fpm-alpine@sha256:63f9ff562ce08e04f67ea19cf55d278e27a2995d0b452528f339627a74af2c7f AS php8.5
 
 ## Helper images
 FROM blackfire/blackfire:2026.12.1@sha256:ffaaaaa883c9c5bb3b3e61e822d3c8836368ae021848bae709db877043d2cf43 AS blackfire
