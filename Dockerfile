@@ -41,7 +41,15 @@ COPY --from=blackfire /usr/local/bin/blackfire /usr/bin
 COPY --from=composer /usr/bin/composer /usr/bin
 
 SHELL [ "/bin/ash", "-eo", "pipefail", "-c" ]
-RUN curl https://endoflife.date/api/php/${php}.json| jq '{support,eol,lts}' > /etc/eol.json
+
+# endoflife.date answers 404 for a PHP version that is not released yet.
+# Then the support and end-of-life dates are null and no warnings show.
+RUN <<EOT
+    status=$(curl --retry 5 --retry-all-errors -sS -o /tmp/eol.json -w '%{http_code}' "https://endoflife.date/api/php/${php}.json")
+    if [ "${status}" = "404" ]; then echo '{}' > /tmp/eol.json; elif [ "${status}" != "200" ]; then exit 1; fi
+    jq '{support,eol,lts}' /tmp/eol.json > /etc/eol.json
+    rm /tmp/eol.json
+EOT
 
 ARG workdir=/var/www
 WORKDIR "${workdir}"
