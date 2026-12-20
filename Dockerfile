@@ -31,15 +31,18 @@ SHELL [ "/bin/ash", "-eo", "pipefail", "-c" ]
 # hadolint ignore=SC2086
 RUN <<EOT
     set -eux
-    # Retry downloads that fail because of network errors.
-    export IPE_CURL_FLAGS="--retry 5 --retry-all-errors"
+    # `install-php-extensions` sets its own curl flags, and they do not retry
+    # TLS errors. The Blackfire download fails now and then because of such
+    # errors, so run the Blackfire and Xdebug install again if it fails.
+    retry() { for attempt in 1 2 3; do "$@" && return 0; echo "Attempt ${attempt} failed: $*"; sleep 10; done; return 1; }
+    curl_flags="--retry 5 --retry-all-errors"
     apk add --no-cache bash=~5 git=~2 jq=~1 mariadb-client=~11 msmtp=~1 oniguruma-dev=~6 patch=~2 "poppler-utils>=24" unzip=~6 graphicsmagick=~1 sudo=~1 tini=~0
     docker-php-ext-install mbstring # Bootstrap mbstring extention for use by `install-php-extensions`
     if [ "${php}" = "8.6" ]; then
         # The PHP 8.6 image has no PEAR, and pear.php.net serves an empty
         # install-pear-nozlib.phar. Install PEAR from its GitHub repository
         # so that `install-php-extensions` finds `pecl`.
-        curl ${IPE_CURL_FLAGS} -fsSL -o /tmp/install-pear-nozlib.phar https://raw.githubusercontent.com/pear/pearweb_phars/72aa5f771f56aaf826641b21159453f993e44450/install-pear-nozlib.phar
+        curl ${curl_flags} -fsSL -o /tmp/install-pear-nozlib.phar https://raw.githubusercontent.com/pear/pearweb_phars/72aa5f771f56aaf826641b21159453f993e44450/install-pear-nozlib.phar
         php -n -dshort_open_tag=0 -dopen_basedir= -dmemory_limit=-1 /tmp/install-pear-nozlib.phar -d "$(php-config --prefix)/lib/php" -b "$(php-config --prefix)/bin"
         rm /tmp/install-pear-nozlib.phar
         # The stable PECL releases of apcu, imagick, memcache, memcached,
@@ -56,18 +59,18 @@ RUN <<EOT
         apk add --no-cache libmemcached-libs=~1
         apk add --no-cache --virtual .build-deps libmemcached-dev=~1 zlib-dev=~1
         mkdir -p /usr/src/apcu /usr/src/memcached
-        curl ${IPE_CURL_FLAGS} -fsSL https://github.com/krakjoe/apcu/archive/5f76aa6322da038885e4eeb2b59f9708a4266206.tar.gz | tar -xz --strip-components=1 -C /usr/src/apcu
-        curl ${IPE_CURL_FLAGS} -fsSL https://github.com/php-memcached-dev/php-memcached/archive/0b52d3657140750fa0eddd20cdbfc6edc8fbdadd.tar.gz | tar -xz --strip-components=1 -C /usr/src/memcached
+        curl ${curl_flags} -fsSL https://github.com/krakjoe/apcu/archive/5f76aa6322da038885e4eeb2b59f9708a4266206.tar.gz | tar -xz --strip-components=1 -C /usr/src/apcu
+        curl ${curl_flags} -fsSL https://github.com/php-memcached-dev/php-memcached/archive/0b52d3657140750fa0eddd20cdbfc6edc8fbdadd.tar.gz | tar -xz --strip-components=1 -C /usr/src/memcached
         docker-php-ext-configure /usr/src/memcached --disable-memcached-igbinary --disable-memcached-msgpack --enable-memcached-json --disable-memcached-protocol --enable-memcached-sasl --enable-memcached-session
         docker-php-ext-install /usr/src/apcu /usr/src/memcached
         apk del .build-deps
         rm -rf /usr/src/apcu /usr/src/memcached
-        IPE_DONT_ENABLE=1 install-php-extensions blackfire xdebug/xdebug@61a5212380bbd6f4f173ac4b869ba43fc8f5168f
+        retry env IPE_DONT_ENABLE=1 install-php-extensions blackfire xdebug/xdebug@61a5212380bbd6f4f173ac4b869ba43fc8f5168f
     else
         install-php-extensions ${php_enable_extensions}
         if [ "${php}" = "8.5" ]; then install-php-extensions websupport-sk/pecl-memcache@main; fi
         if [ "${php}" != "8.5" ]; then install-php-extensions memcache; fi
-        IPE_DONT_ENABLE=1 install-php-extensions blackfire xdebug
+        retry env IPE_DONT_ENABLE=1 install-php-extensions blackfire xdebug
     fi
     adduser -H -D -S -G wheel -u 501 machost
     adduser -H -D -S -G wheel -u 1000 linuxhost
