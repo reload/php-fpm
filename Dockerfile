@@ -1,7 +1,7 @@
 ARG php="8.3"
 
 ## Base PHP images
-FROM php:8.2-fpm-alpine@sha256:0cad9404714c2d05ec0e185d7af505c8f42f8a19cb44da50487302ee56e3faaa AS php8.2
+FROM php:8.2-fpm-alpine@sha256:f5eed055ea05d8b1d035a8452b2482b1b56421cc10d51bdc00b0d3b40f1ccdcc AS php8.2
 FROM php:8.3-fpm-alpine@sha256:2034c02a428d1d63db405617ee61a5c2d8562fbecd4b05782c6324c87f2d2939 AS php8.3
 FROM php:8.4-fpm-alpine@sha256:d17ceb771c11fd5d5afa8c5a520224a0dc21fa9ed86800e5d7d0b5dd53305a8f AS php8.4
 FROM php:8.5-fpm-alpine@sha256:5773ad51c021843cfb14c27c52b65ac090eb246ff49e46431379dee1b4cefe9c AS php8.5
