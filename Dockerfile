@@ -26,11 +26,15 @@ COPY --from=php-extension-installer /usr/bin/install-php-extensions /usr/bin
 
 RUN <<EOT
     set -eux
+    # `install-php-extensions` sets its own curl flags, and they do not retry
+    # TLS errors. The Blackfire download fails now and then because of such
+    # errors, so run the Blackfire and Xdebug install again if it fails.
+    retry() { for attempt in 1 2 3; do "$@" && return 0; echo "Attempt ${attempt} failed: $*"; sleep 10; done; return 1; }
     apk add --no-cache bash=~5 git=~2 jq=~1 mariadb-client=~11 msmtp=~1 patch=~2 "poppler-utils>=24" unzip=~6 graphicsmagick=~1 sudo=~1 tini=~0
     install-php-extensions ${php_enable_extensions}
     if [ "${php}" = "8.5" ]; then install-php-extensions websupport-sk/pecl-memcache@main; fi
     if [ "${php}" != "8.5" ]; then install-php-extensions memcache; fi
-    IPE_DONT_ENABLE=1 install-php-extensions blackfire xdebug
+    retry env IPE_DONT_ENABLE=1 install-php-extensions blackfire xdebug
     adduser -H -D -S -G wheel -u 501 machost
     adduser -H -D -S -G wheel -u 1000 linuxhost
 EOT
@@ -39,7 +43,15 @@ COPY --from=blackfire /usr/local/bin/blackfire /usr/bin
 COPY --from=composer /usr/bin/composer /usr/bin
 
 SHELL [ "/bin/ash", "-eo", "pipefail", "-c" ]
-RUN curl https://endoflife.date/api/php/${php}.json| jq '{support,eol,lts}' > /etc/eol.json
+
+# endoflife.date answers 404 for a PHP version that is not released yet.
+# Then the support and end-of-life dates are null and no warnings show.
+RUN <<EOT
+    status=$(curl --retry 5 --retry-all-errors -sS -o /tmp/eol.json -w '%{http_code}' "https://endoflife.date/api/php/${php}.json")
+    if [ "${status}" = "404" ]; then echo '{}' > /tmp/eol.json; elif [ "${status}" != "200" ]; then exit 1; fi
+    jq '{support,eol,lts}' /tmp/eol.json > /etc/eol.json
+    rm /tmp/eol.json
+EOT
 
 ARG workdir=/var/www
 WORKDIR "${workdir}"
